@@ -1,0 +1,74 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Rust
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Compile game
+        run: |
+          unzip -o game.zip -d game
+          cd game
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -P 26 -o ../app/app/src/main/jniLibs build --release --lib
+      - name: Android project
+        run: |
+          mkdir -p app/app/src/main
+          cd app
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          echo "android.useAndroidX=true" > gradle.properties
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'com.forgottenlands.voxelmobile'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.forgottenlands.voxelmobile'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1.0'
+              }
+          }
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.games:games-activity:4.4.0'
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Forgotten Lands" android:hasCode="true"
+                  android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity android:name="com.google.androidgamesdk.GameActivity"
+                      android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density">
+                      <meta-data android:name="android.app.lib_name" android:value="voxel_mobile"/>
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+      - name: Build APK
+        run: cd app && gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForgottenLands-APK
+          path: app/app/build/outputs/apk/debug/app-debug.apk
