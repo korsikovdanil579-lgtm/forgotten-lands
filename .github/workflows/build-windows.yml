@@ -1,0 +1,19 @@
+name: Build Windows
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile game
+        run: |
+          Expand-Archive game.zip -DestinationPath game
+          cd game
+          cargo build --release --bin voxel_mobile
+          Copy-Item target/release/voxel_mobile.exe ../ForgottenLands.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForgottenLands-Windows
+          path: ForgottenLands.exe
